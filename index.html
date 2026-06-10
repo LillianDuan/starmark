@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Starmark — Confidential Word Redaction</title>
+<meta name="description" content="Redact confidential information from Word documents. Everything runs locally in your browser — no document data is ever transmitted.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/styles.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+
+<header class="toolbar">
+  <div class="brand">
+    <span class="brand-mark">[&hairsp;*&hairsp;]</span>
+    <span class="brand-name">Starmark</span>
+    <span class="brand-tag">Confidential Word redaction</span>
+  </div>
+  <div class="toolbar-controls" id="toolbarControls" hidden>
+    <label class="field">
+      <span class="field-label">Replace with</span>
+      <input type="text" id="globalReplacement" value="[***]" spellcheck="false" aria-label="Global replacement text">
+    </label>
+    <label class="field field-toggle" title="Replace each unique item with a consistent label, e.g. [Company A], [Individual 1]">
+      <input type="checkbox" id="anonMode">
+      <span class="toggle-pill" aria-hidden="true"></span>
+      <span class="field-label">Anonymise&nbsp;labels</span>
+    </label>
+    <button class="btn btn-ghost" id="settingsBtn" aria-haspopup="dialog">Settings</button>
+    <button class="btn btn-primary" id="downloadBtn">Download redacted .docx</button>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ============ Empty state ============ -->
+  <section class="dropzone" id="dropzone">
+    <div class="dropzone-inner" id="dropzoneInner" tabindex="0" role="button" aria-label="Choose a Word document to redact">
+      <div class="dz-mark" aria-hidden="true">[&hairsp;*&hairsp;]</div>
+      <h1 class="dz-title">Drop a Word document here</h1>
+      <p class="dz-sub">or <span class="dz-link">browse for a file</span> — .docx only. Older .doc files must be saved as .docx in Word first.</p>
+      <ul class="dz-points">
+        <li><strong>Nothing is uploaded.</strong> The document is read and redacted entirely inside this browser tab. It works with Wi&#8209;Fi switched off.</li>
+        <li><strong>English and Chinese.</strong> Names, companies, amounts, addresses, contacts and IDs are detected automatically; anything missed can be redacted by selecting it.</li>
+        <li><strong>Formatting preserved.</strong> The exported file is your original document with only the redacted text changed.</li>
+      </ul>
+      <input type="file" id="fileInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+    </div>
+  </section>
+
+  <!-- ============ Workspace ============ -->
+  <section class="workspace" id="workspace" hidden>
+    <div class="canvas-col">
+      <div class="canvas-head">
+        <div class="doc-meta">
+          <span class="doc-name" id="docName"></span>
+          <span class="doc-stats mono" id="docStats"></span>
+        </div>
+        <div class="view-tabs" role="tablist" aria-label="Document view">
+          <button class="tab is-active" role="tab" aria-selected="true" data-view="preview" id="tabPreview">Preview</button>
+          <button class="tab" role="tab" aria-selected="false" data-view="final" id="tabFinal">Final</button>
+          <button class="tab" role="tab" aria-selected="false" data-view="split" id="tabSplit">Side by side</button>
+        </div>
+      </div>
+      <div class="hint-bar" id="hintBar">Select any text on the page and press <strong>Redact selection</strong> to redact every occurrence.</div>
+      <div class="pages" id="pages">
+        <div class="page-wrap" id="previewWrap">
+          <div class="page-label">Preview — proposed redactions highlighted</div>
+          <article class="page doc-canvas" id="previewPage" aria-label="Document preview with highlighted redactions"></article>
+        </div>
+        <div class="page-wrap" id="finalWrap" hidden>
+          <div class="page-label">Final — exactly as it will export</div>
+          <article class="page doc-canvas is-final" id="finalPage" aria-label="Final redacted document"></article>
+        </div>
+      </div>
+      <button class="floating-redact" id="redactSelectionBtn" hidden>Redact selection</button>
+    </div>
+
+    <aside class="sidebar" aria-label="Redaction list">
+      <div class="sidebar-head">
+        <h2 class="sidebar-title">Redactions</h2>
+        <span class="sidebar-count mono" id="sidebarCount">0</span>
+      </div>
+      <p class="sidebar-help">Click <span class="x-demo" aria-hidden="true">×</span> to keep an item in the document. Click an item to jump to it. <span class="lowconf-key"><span class="dot-gold" aria-hidden="true"></span>needs review</span></p>
+      <div class="sidebar-groups" id="sidebarGroups"></div>
+    </aside>
+  </section>
+
+  <div class="progress" id="progress" hidden>
+    <div class="progress-card">
+      <div class="progress-mark" aria-hidden="true">[&hairsp;*&hairsp;]</div>
+      <p class="progress-text" id="progressText">Reading document…</p>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <p><strong>How this works:</strong> Starmark is a static page. There is no server and no upload — parsing, detection and export all happen locally in your browser, and the page keeps working offline after the first visit. Redacted text is removed from the document file itself, not merely hidden.</p>
+</footer>
+
+<!-- ============ Settings modal ============ -->
+<dialog class="modal" id="settingsModal" aria-labelledby="settingsTitle">
+  <form method="dialog" class="modal-card">
+    <h2 class="modal-title" id="settingsTitle">Settings</h2>
+
+    <section class="set-block">
+      <h3>Detection</h3>
+      <label class="row-toggle"><input type="checkbox" id="optHeaders" checked><span>Scan headers, footers, footnotes and endnotes</span></label>
+      <label class="row-toggle"><input type="checkbox" id="optScrub" checked><span>Scrub metadata on export — clears author fields, removes comments, accepts tracked changes</span></label>
+      <label class="row-toggle"><input type="checkbox" id="optNer"><span>Enhanced English name detection (AI model, runs <em>locally</em> in this browser — one-time ~110&nbsp;MB download, no document data leaves this device)</span></label>
+      <p class="set-note" id="nerStatus" hidden></p>
+    </section>
+
+    <section class="set-block">
+      <h3>Custom terms</h3>
+      <p class="set-note">One term per line — project codenames, party names, key individuals. Always redacted on sight. Stored only in this browser.</p>
+      <textarea id="customTerms" rows="6" spellcheck="false" placeholder="Project Aurora&#10;张伟&#10;Evergreen Holdings"></textarea>
+      <div class="set-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="importTerms">Import .txt</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="exportTerms">Export .txt</button>
+        <input type="file" id="termsFile" accept=".txt" hidden>
+      </div>
+    </section>
+
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" id="settingsCancel">Cancel</button>
+      <button type="submit" class="btn btn-primary" id="settingsSave">Save &amp; re-scan</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ============ Pre-download safety check ============ -->
+<dialog class="modal" id="exportModal" aria-labelledby="exportTitle">
+  <div class="modal-card">
+    <h2 class="modal-title" id="exportTitle">Safety check</h2>
+    <ul class="check-list" id="checkList"></ul>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" id="exportCancel">Go back</button>
+      <button type="button" class="btn btn-primary" id="exportConfirm">Download</button>
+    </div>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" hidden>
+  <span id="toastText"></span>
+  <button class="toast-undo" id="toastUndo" hidden>Undo</button>
+</div>
+
+<script src="assets/docx-engine.js"></script>
+<script src="assets/detect.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

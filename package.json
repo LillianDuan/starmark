@@ -1,0 +1,7 @@
+{
+  "name": "starmark",
+  "version": "1.0.0",
+  "description": "Browser-based confidential redaction for Word documents. No upload, no server.",
+  "scripts": { "test": "node test.js" },
+  "devDependencies": { "jszip": "^3.10.1", "@xmldom/xmldom": "^0.8.10" }
+}
